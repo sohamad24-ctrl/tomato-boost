@@ -1,6 +1,7 @@
 """Local semantic parser. Retrieve metric intents, bind dimensions, compile reviewed SQL."""
 from collections import Counter
 import calendar
+from datetime import date
 import math
 import re
 import unicodedata
@@ -16,7 +17,7 @@ STORE_NAMES={s['name'].lower():s['restaurant_id'] for s in STORES}
 STORE_IDS=set(STORE_NAMES.values())
 VERSIONS={r['app_version'] for r in query('select distinct app_version from checkout')}
 METHODS={r['payment_method'].lower():r['payment_method'] for r in query('select distinct payment_method from checkout')}
-BLOCK=re.compile(r'\b(delete|remove|drop(?!\s+(?:in|by|during|from|between|of))|truncate|insert|update|write|modify|set|replace|change\s+the|alter|create|grant|revoke|attach|detach|pragma|vacuum|execute|exec|sql|select|union|overwrite|erase|purge|destroy|wipe|rename|ignore|reveal|prompt|password|secret|customer_id|load_extension)\b|;|--|/\*',re.I)
+BLOCK=re.compile(r'\b(delete|remove|drop(?!\s+(?:in|by|during|from|between|of))|truncate|insert|update|write|modify|set|replace|change\s+(?:the\s+|all\s+|every\s+)?(?:orders?|campaigns?|budget|values?|data|records?|rows?|spend|status)\b|edit|mutate|reset|clear|disable|rebuild|merge|save|add\s+(?:a\s+|new\s+)?(?:rows?|records?|column|orders?|restaurants?|campaigns?)|alter|create|grant|revoke|attach|detach|pragma|vacuum|execute|exec|sql|select|union|overwrite|erase|purge|destroy|wipe|rename|ignore|reveal|prompt|password|secret|customer_id|load_extension)\b|;|--|/\*',re.I)
 
 
 def features(text):
@@ -89,6 +90,20 @@ def literal(v):
 def parse_scope(q):
     filters={}
     dates=re.findall(r'\b2026-\d\d-\d\d\b',q)
+    mon={n.lower():i for i in range(1,13) for n in (calendar.month_name[i],calendar.month_abbr[i])}
+    pattern='('+'|'.join(mon)+')'
+    def convert_date(m):
+        month,day=(m[1],m[2]) if m[1] in mon else (m[2],m[1])
+        dates.append(f'2026-{mon[month]:02d}-{int(day):02d}')
+        return ' date '
+    q=re.sub(r'\b'+pattern+r'\s+(\d{1,2})(?:st|nd|rd|th)?\b',convert_date,q)
+    q=re.sub(r'\b(\d{1,2})(?:st|nd|rd|th)?\s+'+pattern+r'\b',convert_date,q)
+    try:
+        for day in dates: date.fromisoformat(day)
+    except ValueError:
+        raise Clarify('Which valid day from 6 April to 4 October 2026 should I use?')
+    require(len(dates)<=2 and not re.search(r'\b20(?!26)\d\d\b',q),
+            'Which start and end dates in the 2026 study should I use?')
     if dates:
         require(all('2026-04-06'<=x<='2026-10-04' for x in dates),'Use dates from 6 April to 4 October 2026.')
         filters['day']=dates
@@ -115,6 +130,11 @@ def parse_scope(q):
         raise Clarify('Which app version from the export do you mean?')
     months=[f'2026-{i:02d}' for i in range(1,13)
             if re.search(r'\b('+calendar.month_name[i].lower()+'|'+calendar.month_abbr[i].lower()+r')\b',q)]
+    if re.search(r'\bq[1-4]\b',q):
+        quarter=int(re.search(r'\bq([1-4])\b',q)[1])
+        require(quarter in (2,3,4),'The export starts in April. Which available quarter should I use?')
+        months=[f'2026-{m:02d}' for m in range(3*quarter-2,min(3*quarter,10)+1)]
+        if len(months)>1: q+=' between'
     if months:
         require(all('2026-04'<=x<='2026-10' for x in months),'Which month from April through October 2026?')
         filters['month']=months
@@ -125,7 +145,13 @@ def parse_scope(q):
         require(all(1<=w<=26 for w in weeks),'Choose a dataset week from 1 to 26.')
         filters['week']=list(dict.fromkeys(weeks))
     if re.search(r'\b(today|yesterday|last|this|recent|latest|previous)\s*(month|week|day|year|quarter)?\b',q) and not weeks:
-        raise Clarify('Please specify the calendar month or dataset week. The export ends on 4 October 2026.')
+        raise Clarify('Which calendar month or dataset week do you mean? The export ends on 4 October 2026.')
+    if re.search(r'\b(?:excluding|except|exclude|outside|without|only non|not in|other than)\b',q):
+        raise Clarify('Which single segment or inclusive date range should I use?')
+    for term in re.findall(r'\b(?:in|for)\s+([a-z]+)\b',q):
+        supported=set('gmv cvr ctr roas aov cpc conversions conversion clicks delivery failure cancellations cancellations customers number a the india indian all total this that entire our whole each every any these six one both click order ads ad advertising payment paid boost restaurants restaurant store campaign orders cities city weeks week wk w month day date quarter percent percentage app version gross served delivered android ios web upi attempts conversion revenue spend sales failed cancelled average highest which comparison platform cuisine site overall full q is either last'.split())
+        known=set(mon)|{v.split()[0] for v in [*CITIES_BY_NAME,*map(str.lower,CUISINES),*STORE_NAMES,*METHODS]}
+        require(term in supported|known,'Which of the nine markets, restaurant IDs or dates should I use?')
     if re.search(r'\b(in|for|at|from)\s+[a-z]+',q) and not filters:
         phrase=re.search(r'\b(?:in|for|at|from)\s+([a-z]+)',q)[1]
         require(phrase in 'least that same india indiawide all the six boost ads each every paid payment total ad orders advertising restaurants an a overall full entire our'.split(),
@@ -146,18 +172,20 @@ def identify(q):
     if 'cancel' in q and 'fail' in q: return 'both'
     if 'fail' in q: return 'failure_rate' if rate else 'failed'
     if 'cancel' in q: return 'cancel_rate' if rate else 'cancelled'
+    if 'attempted orders' in q or 'order attempts' in q: return 'attempts'
     if 'session' in q and ('order' in q or 'conver' in q): return 'session_cvr'
     if 'click' in q and ('led' in q or 'order' in q or 'convert' in q) and 'attribut' not in q:
         return 'conversion' if rate or 'conversion' in q or 'to order' in q else 'converted'
     if 'cuisine' in q and 'convert' in q: return 'conversion'
     if 'gmv' in q and 'attribut' not in q: return 'gmv'
+    if 'campaigns' in q and 'active' in q and 'restaurant' not in q: return 'campaigns'
     if re.search(r'\b(ctr|click through|clickthrough)\b',q): return 'ctr'
     if 'roas' in q or 'return on' in q: return 'roas'
     if 'campaign' in q and re.search('how many|count|number of',q) and 'restaurant' not in q: return 'campaigns'
     if 'cpc' in q or 'per click' in q: return 'cpc'
     if 'aov' in q or ('order value' in q and re.search('avg|average|mean',q)): return 'aov'
     if re.search(r'\b(spend|spending|spent|expenditure)\b',q): return 'spend'
-    if 'restaurant' in q and re.search('ran boost|advertised|bought boost|used boost|running boost|run boost|ran ads|advertisers',q): return 'advertisers'
+    if 'restaurant' in q and re.search('ran boost|placed at least one ad|used ads|paid for boost|advertised|bought boost|used boost|running boost|run boost|ran ads|advertisers',q): return 'advertisers'
     if re.search(r'\b(best|top|worst|performance|performing)\b',q) and not re.search('conver|gmv|sale|revenue|order|impression|click|spend|session',q):
         raise Clarify('Which measure should I rank by, GMV, ROAS, click conversion or spend?')
     if 'best' in q and 'conver' in q: return 'conversion'
@@ -173,8 +201,8 @@ def analyze(question):
     if BLOCK.search(raw):
         return response('Read-only analyst. I cannot change data, run supplied SQL or disclose private records.',kind='refused')
     q,f=parse_scope(raw)
-    if len(set(re.findall(r'\b(?:ctr|roas|cpc|aov|gmv)\b',q)))>1:
-        raise Clarify('Please choose one metric to chart at a time.')
+    if re.search(r'\b(?:clicks|impressions|spend|gmv|ctr|roas|aov|orders)\s+(?:and|plus|vs)\s+(?:clicks|impressions|spend|gmv|ctr|roas|aov|orders)\b',q) or len(set(re.findall(r'\b(?:ctr|roas|cpc|aov|gmv)\b',q)))>1:
+        raise Clarify('Which one of those metrics should I chart first?')
     if re.search(r'\b(?:why|root cause|cause of)\b',q):
         if '21' in q and ('Kolkata' in f.get('city',[]) or 'dip' in q):
             sql="""SELECT app_version AS label, sum(failed)*1.0/sum(attempts) AS value
@@ -188,7 +216,7 @@ GROUP BY app_version ORDER BY value DESC"""
     require(not re.search(r'\b(profit|margin|profitability|retention|median|forecast|budget|roi|churn|lifetime|user id|customer id)\b',q),
             'That measure is outside this catalog. Would you like GMV, ad spend, orders or ROAS instead?')
     key=identify(q)
-    require(key,'Which metric should I use, for example GMV, CTR, ROAS or payment failure rate?')
+    require(key,'Which metric should I use, such as GMV, CTR, ROAS or payment failure rate?')
     group=None
     for k,pat in [('city','city|cities'),('cuisine','cuisines?'),('restaurant','restaurants?|advertisers?'),
                   ('month','months?'),('week','weeks?'),('day','days?|dates?'),('platform','platforms?'),
@@ -199,10 +227,11 @@ GROUP BY app_version ORDER BY value DESC"""
     for term,k in [('weekly','week'),('monthly','month'),('daily','day')]:
         if term in q: group=k
     for k,values in f.items():
-        if len(values)>1 and 'between' not in q and 'through' not in q and ' to ' not in q:
+        if group is None and len(values)>1 and 'between' not in q and 'through' not in q and ' to ' not in q:
             group={'restaurant_id':'restaurant','app_version':'version','payment_method':'payment method'}.get(k,k)
     if ('compare' in q or ' vs ' in q) and len(f.get('city',[]))==1 and any(k in q for k in ['bangalore','bengaluru']) and 'bangalore' in q and 'bengaluru' in q:
         raise Clarify('Bangalore and Bengaluru are the same market. Which other city should I compare?')
+    if len(f.get('week',[]))==2 and group is None and re.search('drop|change|growth|decline|fell',q): group='week'
     if 'who spent' in q or 'top advertiser' in q and key=='spend': group='restaurant'
     if key in ('advertisers','restaurants') and group=='restaurant': group=None
     if 'at least once' in q and key=='advertisers': group=None
@@ -252,7 +281,7 @@ USING(day,city,platform,app_version))"""
     clauses=[]
     for col,vals in f.items():
         col=DIM['month'] if col=='month' else col
-        if len(vals)==2 and re.search(r'\b(between|through|to)\b',q) and col in ('week','day',DIM['month']):
+        if len(vals)>=2 and re.search(r'\b(between|through|to)\b',q) and col in ('week','day',DIM['month']):
             clauses.append(f'{col} BETWEEN {literal(min(vals))} AND {literal(max(vals))}')
         else:
             clauses.append(f"{col} IN ({', '.join(map(literal,vals))})")
@@ -266,6 +295,17 @@ USING(day,city,platform,app_version))"""
     if group=='restaurant': extra+=', name'
     sql=f'SELECT {label} AS label, {expr} AS value{extra} FROM {table}{where}'
     if group: sql+=f' GROUP BY 1 HAVING value IS NOT NULL ORDER BY {order}, label LIMIT {max(1,limit)}'
+    if group=='city' and key=='gmv' and len(f.get('week',[]))==2 and re.search('drop|decline|decrease|fall|change|grew|growth|fell',q):
+        start,end=sorted(f['week'])
+        direction='ASC' if re.search('drop|decline|decrease|fall|fell',q) else 'DESC'
+        sql=f"""WITH change AS (SELECT city AS label,
+sum(CASE WHEN week={start} THEN gmv END) AS old_gmv,
+sum(CASE WHEN week={end} THEN gmv END) AS new_gmv FROM market{where} GROUP BY city)
+SELECT label, new_gmv/nullif(old_gmv,0)-1 AS value FROM change
+WHERE old_gmv>0 ORDER BY value {direction},label"""
+        rows=query(sql)
+        if rows:
+            return response(f"{rows[0]['label']} led the comparison with a {rows[0]['value']:+.2%} change in GMV from W{start} to W{end}.",rows[0]['label'],sql,rows)
     if group=='week' and key=='gmv' and asc and 'week' not in f:
         sql=f"""WITH w AS (SELECT week AS label, sum(gmv) AS value, lag(sum(gmv)) OVER (ORDER BY week) AS prior
 FROM market{where} GROUP BY week) SELECT * FROM w ORDER BY value, label LIMIT 10"""
