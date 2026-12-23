@@ -1,0 +1,13 @@
+data/
+*.duckdb*
+*.sqlite*
+*.pyc
+.venv/
+.pytest_cache/
+__pycache__/
+.env*
+tmp/
+.vscode/
+*.log
+*.zip
+.vercel/
