@@ -1,0 +1,135 @@
+# Expressions are code-reviewed and chosen only by key. Every ratio is a ratio of totals.
+aliases:
+  Bangalore: Bengaluru
+  Bombay: Mumbai
+  Calcutta: Kolkata
+  New Delhi: Delhi
+  BLR: Bengaluru
+  Bengaluru: Bengaluru
+  Madras: Chennai
+  Dilli: Delhi
+metrics:
+  gmv:
+    label: Delivered GMV
+    unit: inr
+    sql: sum(gmv)
+    terms: [gmv, gross merchandise value, gross sales, sales, revenue, order value, turnover, value of delivered orders]
+  orders:
+    label: Delivered orders
+    sql: sum(orders)
+    terms: [orders, deliveries, delivered, successful orders, completed orders, fulfilled orders]
+  attempts:
+    label: Order attempts
+    sql: sum(attempts)
+    terms: [attempts, checkouts, all order attempts, orders including failures]
+  aov:
+    label: Average order value
+    unit: inr
+    sql: 1.0*sum(gmv)/nullif(sum(orders),0)
+    terms: [aov, average order value, average basket size, average basket value, mean order value, average ticket]
+  spend:
+    label: Ad spend
+    unit: inr
+    sql: sum(spend)
+    terms: [spend, spent, paid for ads, ad cost, advertising cost, ad expenditure, spending, cost of ads, advertising expenditure]
+  clicks:
+    label: Boost clicks
+    sql: sum(clicks)
+    terms: [clicks, ad clicks, click volume]
+  impressions:
+    label: Served impressions
+    sql: sum(impressions)
+    terms: [impressions, ads served, impressions served]
+  viewable:
+    label: Viewable impressions
+    sql: sum(viewable)
+    terms: [viewable impressions, visible impressions]
+  ctr:
+    label: Click-through rate
+    unit: pct
+    sql: 1.0*sum(clicks)/nullif(sum(impressions),0)
+    terms: [ctr, click through rate, clickthrough rate, clicks divided by impressions, clicks per impression]
+  conversion:
+    label: Click conversion rate
+    unit: pct
+    sql: 1.0*sum(converted)/nullif(sum(clicks),0)
+    terms: [conversion, cvr, converts, click conversion rate, click to order, clicks led to an order, share of clicks that converted, converted clicks percentage]
+  converted:
+    label: Clicks with a delivery
+    sql: sum(converted)
+    terms: [converted clicks, clicks resulting in an order]
+  revenue:
+    label: Attributed GMV
+    unit: inr
+    sql: sum(revenue)
+    terms: [attributed revenue, attributed gmv, ad driven revenue, revenue attributed to boost, attributed sales, ad revenue, attributed order value]
+  attributed_orders:
+    label: Attributed deliveries
+    sql: sum(attributed_orders)
+    terms: [attributed orders, orders attributed to ads, paid orders, ad driven orders]
+  cpc:
+    label: Realised cost per click
+    unit: inr
+    sql: sum(spend)/nullif(sum(clicks),0)
+    terms: [cpc, cost per click, price per click, average click cost, average cost of a click]
+  roas:
+    label: Attributed ROAS
+    unit: multiple
+    sql: 1.0*sum(revenue)/nullif(sum(spend),0)
+    terms: [roas, return on ad spend, return on advertising spend, return on ads, return per rupee, sales roas]
+  campaigns:
+    label: Scheduled campaigns
+    sql: count(distinct campaign_id)
+    terms: [campaigns, active campaigns, number of campaigns, campaigns ran]
+  advertisers:
+    label: Paying restaurants
+    sql: count(distinct case when clicks>0 then restaurant_id end)
+    terms: [advertisers, paying restaurants, restaurants ran boost, restaurants used boost, restaurants advertised, restaurants running campaigns, restaurants that bought ads]
+  restaurants:
+    label: Restaurants
+    sql: count(distinct restaurant_id)
+    terms: [restaurants, restaurant count, number of restaurants]
+  failed:
+    label: Payment failures
+    sql: sum(failed)
+    terms: [failed, payment failures, failed payments, payment failed, orders failed at payment]
+  failure_rate:
+    label: Payment failure rate
+    unit: pct
+    sql: 1.0*sum(failed)/nullif(sum(attempts),0)
+    terms: [payment failure rate, share failed, payment failure percentage, percentage of payments failed]
+  cancelled:
+    label: Cancelled attempts
+    sql: sum(cancelled)
+    terms: [cancelled, canceled, cancellations]
+  cancel_rate:
+    label: Cancellation rate
+    unit: pct
+    sql: 1.0*sum(cancelled)/nullif(sum(attempts),0)
+    terms: [cancellation rate, cancel rate, share cancelled, cancellation percentage]
+  sessions:
+    label: Sessions
+    sql: sum(sessions)
+    terms: [sessions, traffic, visits]
+  session_cvr:
+    label: Deliveries per session
+    unit: pct
+    sql: 1.0*sum(orders)/nullif(sum(sessions),0)
+    terms: [session conversion, session conversion rate, deliveries per session, orders per session, session to order]
+  incremental_roas:
+    label: Rollout incremental ROAS
+    unit: multiple
+    terms: [iroas, incremental roas, incremental return on ad spend, causal roas, true roas]
+  incremental_orders:
+    label: Estimated extra orders
+    terms: [incremental orders, additional orders, extra orders, lift in orders]
+  incremental_gmv:
+    label: Estimated extra GMV
+    unit: inr
+    terms: [incremental gmv, incremental revenue, additional revenue, additional gmv]
+  customers:
+    label: Distinct customers with a subsequent same-store delivery
+    terms: [distinct customers clicked, unique customers clicked, customers clicked, customers who clicked, customers clicked an ad and then ordered]
+  attributed_customers:
+    label: Distinct customers with a delivery within 24 hours
+    terms: [attributed customers, customers within 24 hours]
