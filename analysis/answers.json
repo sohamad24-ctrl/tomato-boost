@@ -1,0 +1,141 @@
+[
+  {
+    "id": 1,
+    "question": "What was total GMV over the six months?",
+    "result": {
+      "gmv": 440228493.0
+    },
+    "sql": "-- Q01 | Delivered item GMV in INR\nselect sum(gmv) as gmv from f_orders;"
+  },
+  {
+    "id": 2,
+    "question": "How many restaurants ran Boost at least once?",
+    "result": {
+      "advertisers": 411
+    },
+    "sql": "-- Q02 | Restaurants with paid Boost activity\nselect count(distinct restaurant_id) as advertisers from f_clicks;"
+  },
+  {
+    "id": 3,
+    "question": "What is the overall CTR of Boost?",
+    "result": {
+      "ctr": 0.022937058026702165
+    },
+    "sql": "-- Q03 | Served CTR\nselect sum(clicks)/sum(impressions) as ctr from daily;"
+  },
+  {
+    "id": 4,
+    "question": "What share of Boost clicks led to an order?",
+    "result": {
+      "conversion": 0.05236831511934758
+    },
+    "sql": "-- Q04 | Share of clicks leading to at least one delivered order\nselect sum(converted)/sum(clicks) as conversion from daily;"
+  },
+  {
+    "id": 5,
+    "question": "What was total ad spend?",
+    "result": {
+      "spend": 7774394.02
+    },
+    "sql": "-- Q05 | Billed spend in INR\nselect sum(cost) as spend from f_clicks;"
+  },
+  {
+    "id": 6,
+    "question": "What is the ROAS of Boost the way sales measures it?",
+    "result": {
+      "roas": 3.124256364870995,
+      "attributed_gmv": 24289200.0
+    },
+    "sql": "-- Q06 | Sales-style last-click ROAS\nselect sum(revenue)/sum(spend) as roas, sum(revenue) as attributed_gmv from daily;"
+  },
+  {
+    "id": 7,
+    "question": "Which city has the highest CTR?",
+    "result": {
+      "city": "Ahmedabad",
+      "ctr": 0.033280348752881626
+    },
+    "sql": "-- Q07 | Highest CTR city\nselect city, sum(clicks)/sum(impressions) as ctr from market\ngroup by city order by ctr desc, city limit 1;"
+  },
+  {
+    "id": 8,
+    "question": "Which cuisine converts clicks to orders best?",
+    "result": {
+      "cuisine": "Pizza",
+      "conversion": 0.05955689072474653
+    },
+    "sql": "-- Q08 | Highest click conversion cuisine\nselect cuisine, sum(converted)/sum(clicks) as conversion from market\ngroup by cuisine order by conversion desc, cuisine limit 1;"
+  },
+  {
+    "id": 9,
+    "question": "After launch, is the average order value different at restaurants that ran Boost?",
+    "result": {
+      "boost_aov": 573.5547135147549,
+      "other_aov": 573.9162357669718,
+      "difference": -0.3615222522169006,
+      "relative": -0.0006299216326121071
+    },
+    "sql": "-- Q09 | Post-launch AOV by advertiser status, descriptive comparison\nwith a as (select distinct restaurant_id from f_clicks),\ng as (select avg(items) filter(a.restaurant_id is not null) as boost_aov,\n             avg(items) filter(a.restaurant_id is null) as other_aov\n      from f_orders o left join a using(restaurant_id) where post_launch and status='delivered')\nselect *, boost_aov-other_aov as difference, boost_aov/other_aov-1 as relative from g;"
+  },
+  {
+    "id": 10,
+    "question": "Which week had the lowest GMV in Kolkata, and by how much did it fall?",
+    "result": {
+      "week": 21,
+      "monday": "2026-08-24",
+      "gmv": 1498844.0,
+      "prior": 1895020.0,
+      "delta": -396176.0,
+      "change": -0.2090616457873795
+    },
+    "sql": "-- Q10 | Kolkata low and signed change from the immediately preceding week\nwith w as (select week,monday,gmv,lag(gmv) over(order by week) as prior\nfrom city_week where city='Kolkata')\nselect *,gmv-prior as delta,gmv/prior-1 as change from w order by gmv,week limit 1;"
+  },
+  {
+    "id": 11,
+    "question": "What share of orders were cancelled, and what share failed at payment?",
+    "result": {
+      "cancellation_rate": 0.03948591943936399,
+      "payment_failure_rate": 0.015887971327754068
+    },
+    "sql": "-- Q11 | Shares of all deduplicated attempts\nselect sum(cancelled)/sum(attempts) as cancellation_rate,\nsum(failed)/sum(attempts) as payment_failure_rate from daily;"
+  },
+  {
+    "id": 12,
+    "question": "Which restaurant spent the most on Boost, and how much?",
+    "result": {
+      "restaurant_id": "RCHE093",
+      "name": "Che Street Food Kitchen 93",
+      "spend": 40783.67
+    },
+    "sql": "-- Q12 | Largest advertiser\nselect restaurant_id,name,sum(spend) as spend from market group by all\norder by spend desc,restaurant_id limit 1;"
+  },
+  {
+    "id": 13,
+    "question": "What share of all ad spend comes from the top 10% of advertisers?",
+    "result": {
+      "share": 0.19256198697271587,
+      "top_count": 42.0
+    },
+    "sql": "-- Q13 | Top decile share, round headcount up and break ties on ID\nwith a as (select restaurant_id,sum(cost) as spend from f_clicks group by 1),\nb as (select *,row_number() over(order by spend desc,restaurant_id) as pos,\nceil(count(*) over()/10) as n from a)\nselect sum(spend) filter(pos<=n)/sum(spend) as share,max(n) as top_count from b;"
+  },
+  {
+    "id": 14,
+    "question": "How did all-India GMV change in week 21 compared with week 20?",
+    "result": {
+      "previous": 17249386.0,
+      "current_gmv": 17364122.0,
+      "delta": 114736.0,
+      "change": 0.006651599077207804
+    },
+    "sql": "-- Q14 | National week 21 vs 20\nwith w as (select sum(gmv) filter(week=20) as previous,sum(gmv) filter(week=21) as current_gmv from daily)\nselect *,current_gmv-previous as delta,current_gmv/previous-1 as change from w;"
+  },
+  {
+    "id": 15,
+    "question": "How many distinct customers clicked an ad and then ordered from that restaurant?",
+    "result": {
+      "ever_after": 43177,
+      "within_24h": 34483
+    },
+    "sql": "-- Q15 | Distinct customers, same restaurant, subsequent delivery\n-- First column answers the literal sequence. Second applies the paid-credit cutoff.\nselect count(distinct customer_id) as ever_after,\ncount(distinct customer_id) filter(hours<=24) as within_24h from last_touch;"
+  }
+]

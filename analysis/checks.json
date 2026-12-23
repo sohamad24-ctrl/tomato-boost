@@ -1,0 +1,82 @@
+[
+  [
+    "order primary key",
+    0.0
+  ],
+  [
+    "click primary key",
+    0.0
+  ],
+  [
+    "restaurant key",
+    0.0
+  ],
+  [
+    "campaign key",
+    0.0
+  ],
+  [
+    "calendar key",
+    0.0
+  ],
+  [
+    "impression grain",
+    0.0
+  ],
+  [
+    "session grain",
+    0.0
+  ],
+  [
+    "order required",
+    0.0
+  ],
+  [
+    "campaign restaurant",
+    0.0
+  ],
+  [
+    "city calendar",
+    0.0
+  ],
+  [
+    "click campaign",
+    0.0
+  ],
+  [
+    "impression campaign",
+    0.0
+  ],
+  [
+    "session calendar",
+    0.0
+  ],
+  [
+    "single credit",
+    0.0
+  ],
+  [
+    "same customer and store",
+    0.0
+  ],
+  [
+    "daily grain",
+    0.0
+  ],
+  [
+    "GMV tie out",
+    0.0
+  ],
+  [
+    "spend tie out",
+    0.0
+  ],
+  [
+    "attempt tie out",
+    0.0
+  ],
+  [
+    "panel complete",
+    0.0
+  ]
+]
