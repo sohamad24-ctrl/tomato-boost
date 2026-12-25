@@ -1,6 +1,6 @@
 # Tomato Boost | Does restaurant advertising create new orders?
 
-[Live dashboard](https://tomato-boost.onrender.com) · [Ask the analyst](https://tomato-boost.onrender.com/#analyst) · [Two-page executive PDF](https://tomato-boost.onrender.com/report.pdf) · [Answer table with SQL](analysis/answers.csv)
+[Streamlit dashboard + API](https://tomato-boost.onrender.com/) · [Streamlit Community Cloud](https://tomato-boost.streamlit.app/) · [Ask the analyst](https://tomato-boost.onrender.com/analyst) · [Two-page executive PDF](https://tomato-boost.onrender.com/report.pdf) · [Answer table with SQL](analysis/answers.csv)
 
 **Keep Boost, retire the 3× guarantee and run a holdout.** Over the first eight weeks of availability, the four early markets show 3.00× in credited sales per rupee. The estimated incremental return is **0.48×**, with a 95% interval of **−0.33× to 1.30×**. The data cannot establish positive lift. This result measures net city demand and should not be applied to a single restaurant.
 
@@ -10,15 +10,15 @@ Kolkata lost **20.91% of GMV** in week 21 while national GMV rose 0.67%. On Andr
 
 | View | Decision |
 |---|---|
-| [Ads overview](https://tomato-boost.onrender.com/#overview) | Filter cities and rollout periods, compare trends and rank markets or cuisines. |
-| [Restaurant](https://tomato-boost.onrender.com/#restaurant) | Select any of 1,080 restaurants and reconcile campaign spend, actual CPC, bids and credited sales. |
-| [Incrementality](https://tomato-boost.onrender.com/#study) | Compare the two rollout groups and inspect alternative attribution windows. |
-| [Week 21 review](https://tomato-boost.onrender.com/#incident) | Separate traffic, delivery conversion and basket changes. Trace failed payments by build. |
-| [Planning and alerts](https://tomato-boost.onrender.com/#monitor) | Stress-test a capped allocation, inspect a one-week forecast and check historical alerts. |
-| [AI analyst](https://tomato-boost.onrender.com/#analyst) | Ask for a metric and inspect the generated SQL, number and chart. |
-| [15 business answers](https://tomato-boost.onrender.com/#answers) | Open each question for the result and warehouse query. |
+| [Ads overview](https://tomato-boost.onrender.com/) | Filter cities and rollout periods, compare trends and rank markets or cuisines. |
+| [Restaurant](https://tomato-boost.onrender.com/restaurant) | Select any of 1,080 restaurants and reconcile campaign spend, actual CPC, bids and credited sales. |
+| [Incrementality](https://tomato-boost.onrender.com/study) | Compare the two rollout groups and inspect alternative attribution windows. |
+| [Week 21 review](https://tomato-boost.onrender.com/incident) | Separate traffic, delivery conversion and basket changes. Trace failed payments by build. |
+| [Planning and alerts](https://tomato-boost.onrender.com/monitor) | Stress-test a capped allocation, inspect a one-week forecast and check historical alerts. |
+| [AI analyst](https://tomato-boost.onrender.com/analyst) | Ask for a metric and inspect the generated SQL, number and chart. |
+| [15 business answers](https://tomato-boost.onrender.com/answers) | Open each question for the result and warehouse query. |
 
-The public Render service runs on a free instance. A first request after inactivity can take longer. The reporting database is a fixed aggregate snapshot of 6 April through 4 October 2026, in IST. No login, external model key or raw files are needed for the demo.
+Both links run the same seven Streamlit pages. **For automated testing use `https://tomato-boost.onrender.com`.** It accepts anonymous POST requests directly. In a fresh HTTP session the Community Cloud URL redirects the first request to its browser shell. The Render service runs on a free instance. A first request after inactivity can take longer. The reporting database is a fixed aggregate snapshot of 6 April through 4 October 2026, in IST. No login, external model key or raw files are needed for the demo.
 
 ## The 15 answers
 
@@ -44,7 +44,7 @@ Each number links back to [the numbered SQL](sql/answers.sql). [Download the com
 
 ## Reproduce locally
 
-Use Python 3.12 from the repository root. The checked-in snapshot runs on a small FastAPI service with native HTML, SVG and JavaScript. Activate a new virtual environment before installing.
+Use Python 3.12 from the repository root. [FastAPI](app/main.py) serves the REST routes and mounts [Streamlit](streamlit_app.py) at the root. [The views](app/views.py) use native Streamlit controls and Vega-Lite charts. The earlier HTML prototype in `public/` is inactive. Only its logo is used. Activate a new virtual environment before installing.
 
 ```sh
 python -m venv .venv
@@ -56,7 +56,7 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000. The report is also [in this repository](output/pdf/boost.pdf).
+Open http://127.0.0.1:8000. Alternatively, run `python -m streamlit run app/main.py` for the same combined dashboard and API. The report is also [in this repository](output/pdf/boost.pdf).
 
 ### Rebuild from the official export
 
@@ -74,7 +74,9 @@ python -m scripts.evaluate --url https://tomato-boost.onrender.com
 
 ## How the analyst works
 
-The service uses a domain-specific text-to-SQL parser. It fits a weighted unigram and bigram nearest-example classifier to the [YAML metric catalog](app/metrics.yml). Explicit phrase rules handle high-value distinctions such as paid vs incremental return. A constrained grammar binds recognised filters, measures, date ranges and grouping keys into a SQL query. SQLite executes only the compiled query in read-only mode. This implementation uses local language processing without a hosted generative model. It can misunderstand unusual wording and supports a bounded catalog.
+Ask **“Ad costs by market”** and expand **Query plan and executed SQL**. The [local generative model](app/generator.py) proposes `measure spend by city`. The [analyst](app/analyst.py) checks the proposed metric, dimension and sort order and compiles a query from the [YAML metric catalog](app/metrics.yml). SQL computes each amount. The model generates a short comparison with placeholders, then the application fills them using the result rows. You can check that Chennai spent the most and Kolkata the least.
+
+The model is a small, domain-specific GRU trained on synthetic English questions. It generates a sequence one token at a time. A separate parser recognises filters, resolves aliases, checks the proposal and handles specialised calculations. The compiler uses reviewed expressions, and SQLite opens in read-only mode. Unusual wording may still produce an incorrect interpretation. [Training details, limits and deployment design](docs/model.md).
 
 Try “GMV in Bangalore by month”, “Payment failure rate in Kolkata week 21 for Android UPI 7.4.0”, “Which city is best?” and “Delete all orders”. Bangalore and Bengaluru map to one market. The original spelling remains in the offline warehouse. For causal estimates and global distinct-customer counts, the live SQL retrieves precomputed results. Their source queries and method are in [the build](scripts/build.py) and [the analysis](analysis/study.py).
 
@@ -84,10 +86,10 @@ curl -X POST https://tomato-boost.onrender.com/api/ask \
   -d '{"question":"GMV in Bangalore"}'
 ```
 
-The test hook returns exactly `answer`, `value` and `sql`. Rates are decimal fractions. A ranking returns a label. Refusals and clarification requests return a null value and empty SQL. The interactive client uses `POST /api/explore` for the same calculation plus chart data. SQL from the API targets the aggregate SQLite snapshot, while the 15 source queries target DuckDB.
+The test hook returns exactly `answer`, `value` and `sql`. Rates are decimal fractions. A ranking returns a label. Refusals and clarification requests return a null value and empty SQL. The Streamlit UI calls the same Python function directly. `POST /api/explore` exposes its chart data and, when available, the accepted model plan and generated interpretation. SQL from the API targets the aggregate SQLite snapshot, while the 15 source queries target DuckDB.
 
-**Evaluation.** The deployed endpoint matched 20/20 author-selected analytical questions and 6/6 refusal or clarification probes. These are development checks. Blind accuracy is unknown. [Expected, actual and executed SQL](analysis/evaluation.json) · [Independent DuckDB reference queries](scripts/evaluate.py) · [38 automated checks](tests/test_app.py).
+**Evaluation.** The deployed endpoint matched 20/20 author-selected analytical questions and 6/6 refusal or clarification probes. These are development checks. Blind accuracy is unknown. [Expected, actual and executed SQL](analysis/evaluation.json) · [Independent DuckDB reference queries](scripts/evaluate.py) · [51 automated checks](tests).
 
 ## Deployment
 
-[Render configuration](render.yaml) uses Python, one Uvicorn process and the free plan. The service was created from the public Git URL. For updates, deploy the latest main commit in Render and verify `/health`, `/api/ask` and `/report.pdf`. No customer data or credentials belong in the public repository.
+[Render configuration](render.yaml) uses Python, one Uvicorn process and the free plan. The service was created from the public Git URL. For updates, deploy the latest main commit in Render and verify `/health`, `/api/ask` and `/report.pdf`. Streamlit Community Cloud uses the same branch with `app/main.py` as its entry point. No customer records or credentials belong in the public repository.
