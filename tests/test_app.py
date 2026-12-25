@@ -9,11 +9,14 @@ from app.store import ANSWERS, STUDY, query
 from app.analyst import ask
 from scripts.evaluate import BEHAVIOUR
 
-client=TestClient(app)
+@pytest.fixture(scope='module')
+def client():
+    with TestClient(app) as running:
+        yield running
 
 
 @pytest.mark.parametrize('i',range(15))
-def test_official_questions(i):
+def test_official_questions(i,client):
     case=ANSWERS[i]
     field=['gmv','advertisers','ctr','conversion','spend','roas','city','cuisine','difference','week',
            'cancellation_rate','restaurant_id','share','change','ever_after'][i]
@@ -30,7 +33,7 @@ def test_official_questions(i):
 
 @pytest.mark.parametrize('old,new',[('Bangalore','Bengaluru'),('Calcutta','Kolkata'),
                                    ('Bombay','Mumbai'),('New Delhi','Delhi')])
-def test_market_alias(old,new):
+def test_market_alias(old,new,client):
     assert ask('GMV in '+old)==ask('GMV in '+new)
     for label in (old,new):
         r=client.get('/api/dashboard',params={'city':label,'first':21,'last':21})
@@ -54,7 +57,7 @@ def test_allocator(cap):
     assert p['difference']>=0
 
 
-def test_isolation():
+def test_isolation(client):
     with pytest.raises(sqlite3.OperationalError):
         query('CREATE TABLE cannot_write(i INT)')
     assert client.get('/api/dashboard?first=21&last=20').status_code==400
@@ -73,10 +76,23 @@ def test_insights():
     assert ask('What share of orders failed in week 21 in Kolkata?')['value']==pytest.approx(648/3485)
 
 
-def test_pages():
-    for path in ['/','/health','/report.pdf','/answers.csv','/static/style.css','/static/ui.js']:
+def test_pages(client):
+    for path in ['/','/health','/report.pdf','/answers.csv','/_stcore/health','/analyst','/restaurant']:
         assert client.get(path).status_code==200
+    assert 'streamlit' in client.get('/').text.lower()
+    assert client.get('/_stcore/health').text=='ok'
     assert client.get('/report.pdf').content.startswith(b'%PDF')
     assert client.get('/api/dashboard?store=RCHE093').json()['total']['spend']==pytest.approx(40783.67)
     assert len(client.post('/api/explore',json={'question':'GMV in Bangalore by month'}).json()['chart'])==7
     assert client.get('/data/raw/orders.csv').status_code==404
+
+
+def test_live_model_response(client):
+    body={'question':'Which market had the highest ad outlay?'}
+    result=client.post('/api/explore',json=body).json()
+    assert result['generated_plan']=='measure spend by city sort desc'
+    assert result['chart']==query(result['sql'])
+    assert result['value']=='Chennai'
+    assert 'Chennai' in result['insight'] and '₹11,67,182.98' in result['insight']
+    answer=client.post('/api/ask',json=body).json()
+    assert set(answer)=={'answer','value','sql'} and result['insight'] in answer['answer']
