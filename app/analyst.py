@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 import yaml
+from app.generator import propose, describe
 from app.store import ROOT, CITIES, CUISINES, STORES, STUDY, query
 
 SPEC=yaml.safe_load((ROOT/'app/metrics.yml').read_text(encoding='utf8'))
@@ -215,7 +216,18 @@ GROUP BY app_version ORDER BY value DESC"""
         f['week'].insert(0,f['week'][0]-1)
     require(not re.search(r'\b(profit|margin|profitability|retention|median|forecast|budget|roi|churn|lifetime|user id|customer id)\b',q),
             'That measure is outside this catalog. Would you like GMV, ad spend, orders or ROAS instead?')
-    key=identify(q)
+    # Generate a structured plan. Accept only catalog terms grounded in the request.
+    # A deterministic reading is a cross-check, and handles special comparisons.
+    # Equivalent market names should provide identical evidence to the model.
+    model_question=q
+    for alias,city in CITIES_BY_NAME.items():
+        if alias!=city.lower():
+            model_question=re.sub(r'\b'+re.escape(alias)+r'\b',city.lower(),model_question)
+    suggestion=propose(model_question,METRICS)
+    known=identify(q)
+    grounded=re.search(r'\b(outlay|expenses|costs|taps|sales|volume|clickthrough|payback|basket|deliveries|spending|price|orders|order)\b',q)
+    accepted=suggestion and (suggestion['metric']==known or (not known and grounded))
+    key=suggestion['metric'] if accepted else known
     require(key,'Which metric should I use, such as GMV, CTR, ROAS or payment failure rate?')
     group=None
     for k,pat in [('city','city|cities'),('cuisine','cuisines?'),('restaurant','restaurants?|advertisers?'),
@@ -229,6 +241,17 @@ GROUP BY app_version ORDER BY value DESC"""
     for k,values in f.items():
         if group is None and len(values)>1 and 'between' not in q and 'through' not in q and ' to ' not in q:
             group={'restaurant_id':'restaurant','app_version':'version','payment_method':'payment method'}.get(k,k)
+    if accepted and suggestion['group']:
+        proposed_group=suggestion['group']
+        # Do not apply a hallucinated grouping to a scalar question.
+        signals={'city':r'cities|city|market|locations?', 'restaurant':r'restaurants?|outlets?|partners?|store|who',
+                 'version':r'version|build', 'payment method':r'payment (?:method|mode)',
+                 'platform':r'platform|device', 'cuisine':r'cuisines?|food category',
+                 'week':r'weeks?|weekly', 'month':r'months?|monthly', 'day':r'days?|daily|dates?'}
+        if not group and re.search(r'\b(?:by|each|across|per|which|wise|who|top|lowest|highest|best)\b',q) and re.search(r'\b(?:'+signals[proposed_group]+r')\b',q):
+            group=proposed_group
+        if proposed_group!=group:
+            accepted=False
     if ('compare' in q or ' vs ' in q) and len(f.get('city',[]))==1 and any(k in q for k in ['bangalore','bengaluru']) and 'bangalore' in q and 'bengaluru' in q:
         raise Clarify('Bangalore and Bengaluru are the same market. Which other city should I compare?')
     if len(f.get('week',[]))==2 and group is None and re.search('drop|change|growth|decline|fell',q): group='week'
@@ -244,7 +267,8 @@ GROUP BY app_version ORDER BY value DESC"""
         if key.startswith('incremental'):
             low,high=(STUDY['rollout']['iroas'] if key=='incremental_roas' else STUDY['rollout'][key.split('_')[1]]['total'])[1:]
             detail=f" Early launch, weeks 9–16. 95% interval {fmt(low,meta.get('unit'))} to {fmt(high,meta.get('unit'))}."
-        return response(meta['label']+' • '+fmt(v,meta.get('unit'))+'.'+detail,v,sql,[dict(label=meta['label'],value=v)])
+        return dict(response(meta['label']+' • '+fmt(v,meta.get('unit'))+'.'+detail,v,sql,[dict(label=meta['label'],value=v)]),
+                    unit=meta.get('unit','count'))
     if 'top 10' in q and ('percent' in q or 'decile' in q) and key=='spend':
         require(not f,'Top decile share is calculated over all advertisers. Use all markets?')
         sql="""WITH a AS (SELECT restaurant_id, sum(spend) AS spend FROM daily GROUP BY 1 HAVING sum(spend)>0),
@@ -276,7 +300,7 @@ USING(day,city,platform,app_version))"""
     elif segmented:
         require(key in ('gmv','orders','attempts','failed','failure_rate','cancelled','cancel_rate','aov','both'),
                 'That metric cannot be split by payment method, platform or version here. Use city or cuisine?')
-    if table!='market':
+    if table not in ('market',) and key!='campaigns':
         require(not ({'restaurant_id','cuisine'} & f.keys()) and group not in ('restaurant','cuisine'),'Use either a device breakdown or a restaurant breakdown.')
     clauses=[]
     for col,vals in f.items():
@@ -332,6 +356,20 @@ FROM market{where} GROUP BY week) SELECT * FROM w ORDER BY value, label LIMIT 10
     if key in ('conversion','roas','revenue','attributed_orders'): msg+=' Last click within 24 hours.'
     result=response(msg,first['label'] if rank and group else v,sql,rows)
     result['unit']=unit or 'count'
+    result['metric']=key
+    result['group']=group
+    actual_sort=('asc' if asc else 'desc') if rank and group else None
+    if accepted and suggestion['group']==group and suggestion['sort']==actual_sort:
+        result['generated_plan']=suggestion['text']
+    partial=group=='month' and (any(row['label'] in ('2026-04','2026-10') for row in rows)
+                                or 'week' in f or 'day' in f)
+    if partial:
+        result['answer']+=' Some months are partial. The export covers 6 April to 4 October 2026. Compare only complete months for trends.'
+    summary='' if partial else describe(key,rows,group if not rank else 'ranking',unit,fmt)
+    if summary and len(rows)==1:
+        summary=summary.partition('. ')[2]
+    if summary:
+        result['insight']=summary
     return result
 
 

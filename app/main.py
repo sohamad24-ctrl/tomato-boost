@@ -1,19 +1,19 @@
-from functools import lru_cache
+"""FastAPI owns the fixed REST and download paths. Streamlit serves the remaining URLs."""
+import os
+os.environ.setdefault('STREAMLIT_BROWSER_GATHER_USAGE_STATS','false')
+os.environ['OPENBLAS_NUM_THREADS']='1'
+
+import streamlit as st
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
+
 from app.store import ROOT, CITIES, CUISINES, STORES, STUDY, ANSWERS, ANALYSIS, query
-from app.analyst import ask, METRICS, CITIES_BY_NAME
+from app.analyst import ask, CITIES_BY_NAME
+from app.stats import get_stats, plan
 
-app=FastAPI(title="Tomato Boost",version="1.0")
-app.mount('/static', StaticFiles(directory=ROOT/'public'),name='static')
-
-
-@app.get('/')
-def home():
-    return FileResponse(ROOT/'public/index.html')
-
+dashboard_app = st.App(ROOT/'streamlit_app.py')
+app=FastAPI(title="Tomato Boost",version="2.0",lifespan=dashboard_app.lifespan())
 
 @app.get('/report.pdf')
 def report():
@@ -37,7 +37,10 @@ class Question(BaseModel):
 @app.post('/api/ask')
 def test_hook(body:Question):
     result=ask(body.question)
-    return {k:result[k] for k in ('answer','value','sql')}
+    answer=result['answer']
+    if result.get('insight'):
+        answer+=' '+result['insight']
+    return dict(answer=answer,value=result['value'],sql=result['sql'])
 
 
 @app.post('/api/explore')
@@ -50,11 +53,6 @@ def catalog():
     return dict(cities=CITIES,cuisines=CUISINES,stores=STORES,study=STUDY,answers=ANSWERS)
 
 
-FIELDS=['gmv','orders','spend','clicks','ctr','aov','conversion','roas','impressions','revenue',
-        'attributed_orders','failure_rate','advertisers','cpc','attempts','cancelled']
-TOTAL=', '.join(f"{METRICS[k]['sql']} as {k}" for k in FIELDS)
-
-
 @app.get('/api/dashboard')
 def dashboard(city:str='',store:str='',first:int=Query(1,ge=1,le=26),last:int=Query(26,ge=1,le=26)):
     city=CITIES_BY_NAME.get(city.lower(),city)
@@ -64,38 +62,14 @@ def dashboard(city:str='',store:str='',first:int=Query(1,ge=1,le=26),last:int=Qu
     return get_stats(city,store,first,last)
 
 
-@lru_cache(maxsize=96)
-def get_stats(city,store,first,last):
-    where=' WHERE week BETWEEN ? AND ?'
-    params=[first,last]
-    for field,value in [('city',city),('restaurant_id',store)]:
-        if value:
-            where+=' AND '+field+'=?'
-            params.append(value)
-    def stats(group=''):
-        cols=(group+', ') if group else ''
-        suffix=' GROUP BY 1 ORDER BY 1' if group else ''
-        return query(f'SELECT {cols}{TOTAL} FROM market'+where+suffix,params)
-    campaigns=query('SELECT * FROM campaigns WHERE restaurant_id=?',[store]) if store else []
-    return dict(total=stats()[0],weeks=stats('week'),breakdown=stats('cuisine' if city or store else 'city'),
-                campaign=campaigns[0] if campaigns else None)
-
-
 @app.get('/api/plan')
-def plan(cap:int=Query(5,ge=0,le=15)):
-    # Common exposure window after both waves. Equal rupees removed and added.
-    # Maximise linear historical attribution subject to per-city box constraints.
-    rows=query("""SELECT city, sum(spend) AS spend, sum(revenue)/sum(spend) AS roas
-        FROM market WHERE week BETWEEN 17 AND 26 GROUP BY city ORDER BY roas,city""")
-    for row in rows: row['delta']=0
-    lo,hi=0,len(rows)-1
-    while lo<hi:
-        a,b=rows[lo],rows[hi]
-        if a['roas']>=b['roas']: break
-        moved=min(a['spend']*cap/100+a['delta'],b['spend']*cap/100-b['delta'])
-        a['delta']-=moved
-        b['delta']+=moved
-        if abs(a['spend']*cap/100+a['delta'])<.00001: lo+=1
-        if abs(b['spend']*cap/100-b['delta'])<.00001: hi-=1
-    return dict(rows=rows[::-1],shift=sum(max(0,x['delta']) for x in rows),
-                difference=sum(x['delta']*x['roas'] for x in rows))
+def budget_plan(cap:int=Query(5,ge=0,le=15)):
+    return plan(cap)
+
+
+@app.get('/data/{path:path}',include_in_schema=False)
+def no_raw_files(path:str):
+    return PlainTextResponse('Not found',status_code=404)
+
+
+app.mount('/',dashboard_app)
