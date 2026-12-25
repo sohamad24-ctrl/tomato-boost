@@ -35,14 +35,15 @@ BEHAVIOUR=[
     ('How is business?','clarify'),('Show me last month','clarify')]
 
 
-def client(url):
+def client(url,route='/api/ask'):
     if not url: return ask
     def call(q):
-        req=Request(url.rstrip('/')+'/api/ask',data=json.dumps({'question':q}).encode(),
+        req=Request(url.rstrip('/')+route,data=json.dumps({'question':q}).encode(),
                     headers={'Content-Type':'application/json'})
         with urlopen(req,timeout=90) as response:
             body=json.load(response)
-        assert set(body)=={'answer','value','sql'} and body['answer']
+        if route=='/api/ask':
+            assert set(body)=={'answer','value','sql'} and body['answer']
         return body
     return call
 
@@ -50,14 +51,21 @@ def client(url):
 def run(url):
     db=duckdb.connect('data/warehouse.duckdb',read_only=True)
     call=client(url)
+    explore=client(url,'/api/explore')
     rows=[]
     for question,sql in CASES:
         gold=db.execute(sql).fetchone()[0]
         if not isinstance(gold,str): gold=float(gold)
         result=call(question)
+        details=explore(question) if url else result
+        assert result['value']==details['value'] and result['sql']==details['sql']
+        if url and details.get('insight'):
+            assert details['insight'] in result['answer']
         actual=result['value']
         match=actual==gold if isinstance(gold,str) else isinstance(actual,(int,float)) and math.isclose(gold,actual,rel_tol=1e-7,abs_tol=1e-8)
-        rows.append(dict(question=question,expected=gold,actual=actual,passed=bool(match and result['sql']),reference=sql,executed=result['sql']))
+        rows.append(dict(question=question,expected=gold,actual=actual,passed=bool(match and result['sql']),
+                         generated_plan=details.get('generated_plan'),insight=details.get('insight'),
+                         reference=sql,executed=result['sql']))
         if not rows[-1]['passed']: print('Mismatch',rows[-1])
     safety=[]
     for q,expected in BEHAVIOUR:
@@ -66,8 +74,12 @@ def run(url):
         safety.append(dict(question=q,expected=expected,answer=result['answer'],passed=good))
     scores=dict(numeric=sum(r['passed'] for r in rows),behaviour=sum(r['passed'] for r in safety))
     print(scores)
-    result=dict(endpoint=url or 'local',scores=scores,questions=rows,behaviour=safety)
-    Path('analysis/evaluation.json').write_text(json.dumps(result,indent=2,ensure_ascii=False)+'\n',encoding='utf8')
+    coverage=dict(plans=sum(bool(r['generated_plan']) for r in rows),
+                  interpretations=sum(bool(r['insight']) for r in rows))
+    print('Model coverage',coverage)
+    result=dict(endpoint=url or 'local',scores=scores,model_coverage=coverage,questions=rows,behaviour=safety)
+    Path('analysis/evaluation.json').write_text(json.dumps(result,indent=2,ensure_ascii=False)+'\n',
+                                                encoding='utf8',newline='\n')
 
 
 if __name__=='__main__':
