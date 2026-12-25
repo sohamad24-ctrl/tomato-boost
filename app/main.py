@@ -1,5 +1,13 @@
 """FastAPI owns the fixed REST and download paths. Streamlit serves the remaining URLs."""
 import os
+from pathlib import Path
+import sys
+
+# The Streamlit CLI imports this module as "main" with app/ on sys.path.
+# The package imports below need the repository root on Community Cloud.
+if not __package__:
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
 os.environ.setdefault('STREAMLIT_BROWSER_GATHER_USAGE_STATS','false')
 os.environ['OPENBLAS_NUM_THREADS']='1'
 

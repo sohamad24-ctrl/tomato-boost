@@ -35,7 +35,9 @@ def brand():
 
 def sidebar():
     with st.sidebar:
-        st.link_button('Executive report','/report.pdf',icon=':material/picture_as_pdf:',width='stretch')
+        st.download_button('Executive report',(ROOT/'output/pdf/boost.pdf').read_bytes(),
+                           file_name='Tomato-Boost.pdf',mime='application/pdf',
+                           icon=':material/picture_as_pdf:',width='stretch',on_click='ignore')
         st.link_button('Source code',REPO,icon=':material/code:',width='stretch')
         st.caption('Tomato Ads v1  ·  IST  \n6 Apr – 4 Oct 2026')
         st.caption('Built with Streamlit')
@@ -377,7 +379,9 @@ def analyst():
 
 def answers():
     header('Business questions','15 answers with reproducible DuckDB queries · full export')
-    st.link_button('Download CSV','/answers.csv',icon=':material/download:')
+    st.download_button('Download CSV',(ROOT/'analysis/answers.csv').read_bytes(),
+                       file_name='tomato-answers.csv',mime='text/csv',
+                       icon=':material/download:',on_click='ignore')
     for a in ANSWERS:
         with st.expander(f"{a['id']:02}    {a['question']}"):
             for k,v in a['result'].items():
