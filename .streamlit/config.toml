@@ -1,0 +1,30 @@
+[global]
+developmentMode = false
+
+[browser]
+gatherUsageStats = false
+
+[server]
+fileWatcherType = "none"
+headless = true
+enableAgentApi = false
+
+[client]
+toolbarMode = "minimal"
+showErrorDetails = "none"
+
+[theme]
+base = "light"
+primaryColor = "#D8392F"
+backgroundColor = "#F7F8FA"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#192638"
+borderColor = "#DEE4EB"
+baseRadius = "0.65rem"
+showWidgetBorder = true
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F5F6FA"
+textColor = "#344256"
+primaryColor = "#D8392F"
